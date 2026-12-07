@@ -222,3 +222,24 @@ def test_unknown_option_value_is_rejected(capsys: pytest.CaptureFixture[str]) ->
     with pytest.raises(SystemExit):
         cli.main(["--difficulty", "extreme"])
     assert "medium" in capsys.readouterr().err
+
+
+def test_problems_are_logged_to_file(
+    type_inputs: TypeInputs, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A damaged save file is noted in the log and not on the screen."""
+    (tmp_path / "stats.json").write_text("{broken", encoding="utf-8")
+    type_inputs(["2", "", "q"])
+    assert cli.main([]) == 0
+    assert "Could not read" in (tmp_path / "hangman.log").read_text(encoding="utf-8")
+    output = capfd.readouterr()
+    assert "Could not read" not in output.out + output.err
+
+
+def test_game_runs_without_log_file(
+    type_inputs: TypeInputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The game still works if the log file cannot be opened."""
+    monkeypatch.setattr(cli, "USER_DATA_DIR", tmp_path / "missing")
+    type_inputs(["q"])
+    assert cli.main([]) == 0

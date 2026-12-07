@@ -1,10 +1,19 @@
 """Command-line options and application startup."""
 
 import argparse
-from collections.abc import Sequence
+import logging
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
 
 from hangman import __version__, ui
-from hangman.config import CATEGORIES, DIFFICULTIES, USER_DATA_DIR, Difficulty
+from hangman.config import (
+    CATEGORIES,
+    DIFFICULTIES,
+    LOG_FILE_NAME,
+    USER_DATA_DIR,
+    Difficulty,
+)
 from hangman.engine import Game
 from hangman.storage import Storage
 from hangman.words import WordListError, choose_word, load_words
@@ -20,6 +29,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         The process exit code: 0 on success, 1 if no words are available.
     """
     args = _parse_args(argv)
+    with _log_to_file(USER_DATA_DIR / LOG_FILE_NAME):
+        return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Run the game with the parsed arguments and return the exit code."""
     storage = Storage(USER_DATA_DIR)
     start = None
     if args.difficulty or args.category:
@@ -36,6 +51,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (KeyboardInterrupt, EOFError):
         ui.show_goodbye()
     return 0
+
+
+@contextmanager
+def _log_to_file(path: Path) -> Iterator[None]:
+    """Send the game's log messages to a file, or drop them if it cannot open."""
+    handler: logging.Handler
+    try:
+        handler = logging.FileHandler(path, encoding="utf-8")
+    except OSError:
+        handler = logging.NullHandler()
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
+    logger = logging.getLogger("hangman")
+    logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:

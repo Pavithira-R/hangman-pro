@@ -15,6 +15,7 @@ stats.json
 leaderboard.json
 settings.json
 data/*.tmp
+*.log
 
 # Local files
 *.docx
