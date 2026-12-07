@@ -84,6 +84,11 @@ class Game:
         return Status.IN_PROGRESS
 
     @property
+    def hints_left(self) -> int:
+        """Number of hints not used yet."""
+        return self.max_hints - self.hints_used
+
+    @property
     def can_use_hint(self) -> bool:
         """Whether a hint is allowed right now.
 
@@ -91,7 +96,7 @@ class Game:
         """
         return (
             self.status is Status.IN_PROGRESS
-            and self.hints_used < self.max_hints
+            and self.hints_left > 0
             and len(self._hidden_letters()) > 1
         )
 

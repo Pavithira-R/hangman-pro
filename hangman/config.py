@@ -48,4 +48,4 @@ DIFFICULTIES = {
     "medium": Difficulty("Medium", 6, 8, DEFAULT_MAX_MISTAKES, 1.5),
     "hard": Difficulty("Hard", 9, None, 5, 2.0),
 }
-DEFAULT_DIFFICULTY = DIFFICULTIES["medium"]
+DEFAULT_DIFFICULTY = "medium"
