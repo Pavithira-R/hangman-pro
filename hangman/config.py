@@ -17,6 +17,7 @@ MAX_NAME_LENGTH = 20
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 WORDS_FILE = DATA_DIR / "words.txt"
 USER_DATA_DIR = DATA_DIR
+LOG_FILE_NAME = "hangman.log"
 
 CATEGORIES = {
     "general": WORDS_FILE,
