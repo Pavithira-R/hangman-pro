@@ -13,6 +13,8 @@ htmlcov/
 # Player data created by the game
 stats.json
 leaderboard.json
+settings.json
+data/*.tmp
 
 # Local files
 *.docx
