@@ -1,0 +1,24 @@
+[project]
+name = "hangman-pro"
+version = "0.1.0"
+description = "A terminal Hangman game built with Python and Rich."
+requires-python = ">=3.11"
+dependencies = ["rich>=15.0.0"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "D", "T20"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
