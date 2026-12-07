@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 
-from rich.console import Console
+from rich.console import Console, RenderableType
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
@@ -11,41 +11,70 @@ from rich.text import Text
 from hangman.art import gallows
 from hangman.config import (
     CATEGORIES,
-    DEFAULT_CATEGORY,
-    DEFAULT_DIFFICULTY,
     DIFFICULTIES,
     HINT_COST,
+    MAX_NAME_LENGTH,
     Difficulty,
 )
 from hangman.engine import Game, GuessResult, Status
 from hangman.scoring import calculate_score
+from hangman.storage import LeaderboardEntry, Settings, Storage
 
 NewGame = Callable[[Difficulty, str], Game]
 
 PANEL_WIDTH = 64
-MENU_OPTIONS = {"1": "Play", "q": "Quit"}
+DEFAULT_NAME = "Player"
+MENU_OPTIONS = {
+    "1": "Play",
+    "2": "Statistics",
+    "3": "Leaderboard",
+    "4": "Settings",
+    "q": "Quit",
+}
 HINT_KEY = "?"
 
 console = Console(highlight=False)
 
 
-def run(new_game: NewGame) -> None:
+def run(
+    new_game: NewGame, storage: Storage, start: tuple[str, str] | None = None
+) -> None:
     """Show the main menu until the player quits.
 
     Args:
         new_game: Creates a game for a difficulty and category.
+        storage: Where results and settings are saved.
+        start: Difficulty and category keys of a game to play before the menu.
     """
-    while _choose("HANGMAN PRO", MENU_OPTIONS, default="1") != "q":
-        _play_until_done(new_game)
-    show_goodbye()
+    if start:
+        _play_until_done(new_game, storage, *start)
+    while True:
+        match _choose("HANGMAN PRO", MENU_OPTIONS, default="1"):
+            case "1":
+                settings = storage.load_settings()
+                difficulty = _choose_difficulty(settings.difficulty)
+                category = _choose_category(settings.category)
+                _play_until_done(new_game, storage, difficulty, category)
+            case "2":
+                _show_statistics(storage)
+            case "3":
+                _show_leaderboard(storage)
+            case "4":
+                _edit_settings(storage)
+            case _:
+                show_goodbye()
+                return
 
 
-def play_game(game: Game, difficulty: Difficulty) -> None:
+def play_game(game: Game, difficulty: Difficulty) -> int:
     """Run one game until it is won or lost.
 
     Args:
         game: The game to play.
         difficulty: The level used for scoring.
+
+    Returns:
+        The score.
     """
     message = Text("Guess the word, one letter at a time.")
     while game.status is Status.IN_PROGRESS:
@@ -57,7 +86,9 @@ def play_game(game: Game, difficulty: Difficulty) -> None:
             message = _take_hint(game)
         else:
             message = _feedback(game.guess(entry), entry.upper())
-    _show_result(game, calculate_score(game, difficulty))
+    score = calculate_score(game, difficulty)
+    _show_result(game, score)
+    return score
 
 
 def show_error(message: str) -> None:
@@ -83,17 +114,8 @@ def _choose(title: str, options: Mapping[str, str], default: str) -> str:
     """
     menu = Table.grid(padding=(0, 2))
     for key, label in options.items():
-        menu.add_row(Text(key.upper(), style="bold cyan"), label)
-    console.clear()
-    console.print(
-        Panel(
-            menu,
-            title=f"[bold cyan]{title}[/bold cyan]",
-            border_style="cyan",
-            padding=(1, 4),
-            width=PANEL_WIDTH,
-        )
-    )
+        menu.add_row(Text(key.upper(), style="bold cyan"), Text(label))
+    _show_screen(title, menu)
     return Prompt.ask(
         "\nChoose an option",
         console=console,
@@ -103,26 +125,121 @@ def _choose(title: str, options: Mapping[str, str], default: str) -> str:
     )
 
 
-def _play_until_done(new_game: NewGame) -> None:
-    """Ask for the game options, then play until the player chooses to stop."""
-    difficulty = _choose_difficulty()
-    category = _choose_category()
+def _show_screen(title: str, content: RenderableType) -> None:
+    """Clear the terminal and show the content in a titled panel."""
+    console.clear()
+    console.print(
+        Panel(
+            content,
+            title=f"[bold cyan]{title}[/bold cyan]",
+            border_style="cyan",
+            padding=(1, 4),
+            width=PANEL_WIDTH,
+        )
+    )
+
+
+def _play_until_done(
+    new_game: NewGame, storage: Storage, difficulty: str, category: str
+) -> None:
+    """Play and save games until the player chooses to stop."""
+    level = DIFFICULTIES[difficulty]
     while True:
-        play_game(new_game(difficulty, category), difficulty)
+        game = new_game(level, category)
+        score = play_game(game, level)
+        _save_result(storage, game, score, difficulty)
         if not Confirm.ask("\nPlay again?", console=console, default=True):
             return
 
 
-def _choose_difficulty() -> Difficulty:
-    """Ask the player for a difficulty level."""
+def _save_result(storage: Storage, game: Game, score: int, difficulty: str) -> None:
+    """Update the statistics, and the leaderboard if the score is high enough."""
+    stats = storage.load_stats()
+    stats.record(won=game.status is Status.WON)
+    storage.save_stats(stats)
+
+    if not storage.is_high_score(score):
+        return
+    console.print("[bold yellow]You made the leaderboard![/bold yellow]")
+    settings = storage.load_settings()
+    if not settings.player_name:
+        settings.player_name = _ask_name(DEFAULT_NAME)
+        storage.save_settings(settings)
+    storage.add_score(LeaderboardEntry(settings.player_name, score, difficulty))
+
+
+def _show_statistics(storage: Storage) -> None:
+    """Show the player's results."""
+    stats = storage.load_stats()
+    table = Table.grid(padding=(0, 4))
+    table.add_row("Games played", str(stats.played))
+    table.add_row("Wins", str(stats.wins))
+    table.add_row("Win rate", f"{stats.win_rate:.0%}")
+    table.add_row("Current streak", str(stats.current_streak))
+    table.add_row("Best streak", str(stats.best_streak))
+    _show_screen("STATISTICS", table)
+    _wait_for_enter()
+
+
+def _show_leaderboard(storage: Storage) -> None:
+    """Show the highest scores."""
+    entries = storage.load_leaderboard()
+    if entries:
+        table = Table("#", "Name", "Score", "Level", box=None, padding=(0, 2))
+        for rank, entry in enumerate(entries, start=1):
+            level = DIFFICULTIES[entry.difficulty].name
+            table.add_row(str(rank), Text(entry.name), str(entry.score), level)
+        _show_screen("LEADERBOARD", table)
+    else:
+        _show_screen("LEADERBOARD", "No scores yet. Win a game to be the first!")
+    _wait_for_enter()
+
+
+def _edit_settings(storage: Storage) -> None:
+    """Let the player change and save settings until they go back."""
+    settings = storage.load_settings()
+    while (choice := _choose("SETTINGS", _settings_menu(settings), default="b")) != "b":
+        match choice:
+            case "1":
+                settings.player_name = _ask_name(settings.player_name or DEFAULT_NAME)
+            case "2":
+                settings.difficulty = _choose_difficulty(settings.difficulty)
+            case "3":
+                settings.category = _choose_category(settings.category)
+        storage.save_settings(settings)
+
+
+def _settings_menu(settings: Settings) -> dict[str, str]:
+    """Return the settings menu options with their current values."""
+    return {
+        "1": f"Name:       {settings.player_name or 'not set'}",
+        "2": f"Difficulty: {DIFFICULTIES[settings.difficulty].name}",
+        "3": f"Category:   {settings.category.capitalize()}",
+        "b": "Back",
+    }
+
+
+def _ask_name(default: str) -> str:
+    """Ask for the player's name, using the default if it is left empty."""
+    console.print(Text(f"\nYour name (Enter for {default}): "), end="")
+    return console.input().strip()[:MAX_NAME_LENGTH].strip() or default
+
+
+def _wait_for_enter() -> None:
+    """Wait until the player presses Enter."""
+    console.input("\nPress Enter to go back ")
+
+
+def _choose_difficulty(default: str) -> str:
+    """Ask for a difficulty level and return its key."""
     labels = {key: _describe(level) for key, level in DIFFICULTIES.items()}
-    return DIFFICULTIES[_choose_numbered("DIFFICULTY", labels, DEFAULT_DIFFICULTY)]
+    return _choose_numbered("DIFFICULTY", labels, default)
 
 
-def _choose_category() -> str:
-    """Ask the player for a word category."""
+def _choose_category(default: str) -> str:
+    """Ask for a word category and return its key."""
     labels = {name: name.capitalize() for name in CATEGORIES}
-    return _choose_numbered("CATEGORY", labels, DEFAULT_CATEGORY)
+    return _choose_numbered("CATEGORY", labels, default)
 
 
 def _choose_numbered(title: str, labels: Mapping[str, str], default: str) -> str:
