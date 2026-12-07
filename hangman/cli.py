@@ -14,8 +14,12 @@ def main() -> int:
     """
     difficulty = DEFAULT_DIFFICULTY
     try:
-        secret = choose_word(load_words(), difficulty)
-        ui.play_game(Game(secret, max_mistakes=difficulty.max_mistakes))
+        words = load_words()
+        ui.run(
+            lambda: Game(
+                choose_word(words, difficulty), max_mistakes=difficulty.max_mistakes
+            )
+        )
     except WordListError as error:
         ui.show_error(str(error))
         return 1
