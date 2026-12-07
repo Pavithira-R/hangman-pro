@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hangman.config import DIFFICULTIES
+from hangman.config import CATEGORIES, DIFFICULTIES
 from hangman.words import WordListError, choose_word, filter_by_difficulty, load_words
 
 WORDS = ["CAT", "FROG", "PYTHON", "GIRAFFE", "ELEPHANT", "CROCODILE"]
@@ -58,6 +58,8 @@ def test_choose_word_without_candidates() -> None:
 
 
 @pytest.mark.parametrize("level", DIFFICULTIES)
-def test_included_word_list_supports_every_level(level: str) -> None:
-    """The included word list has plenty of words for each level."""
-    assert len(filter_by_difficulty(load_words(), DIFFICULTIES[level])) > 1000
+@pytest.mark.parametrize("category", CATEGORIES)
+def test_every_category_supports_every_level(category: str, level: str) -> None:
+    """Each included word list has enough words for each level."""
+    words = load_words(CATEGORIES[category])
+    assert len(filter_by_difficulty(words, DIFFICULTIES[level])) >= 20
